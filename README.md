@@ -48,10 +48,24 @@ python evaluate.py --data kaggle_3m
 ```
 
 Stacks each test patient's slices into a 3D volume, computes Dice per patient for the U-Net and
-the FLAIR baseline (mean + 3·std), reports mean and median, counts tumor-free slices with a false
+the FLAIR baseline, reports mean and median, counts tumor-free slices with a false
 tumor, writes `results/per_patient.csv`, `results/summary.json`, `results/worst_cases.png`, and
 prints the filled-in resume line. Expect roughly 0.82 mean Dice (Buda et al.). If you are far
 above that, check for leakage between patients.
+
+### About the FLAIR baseline
+
+The kaggle_3m slices are **not skull-stripped**, and the skull/scalp ring is bright on FLAIR. The
+baseline as originally specified (pixels > mean + 3·std over every non-black pixel) therefore
+outlines the skull rim instead of the tumor and scores ~0.01 Dice. `evaluate.py` fixes this fairly:
+
+1. it removes an outer rim of `margin` pixels from the head mask (holes filled, distance transform),
+   for both the statistics and the prediction;
+2. it picks `k` and `margin` by grid search on the **validation** patients only, then freezes them
+   for the test patients;
+3. it still reports the untuned k=3 version (`dice_baseline_k3_raw`) for transparency.
+
+The app uses the tuned `k` and `margin` saved in `results/summary.json`.
 
 ## 4. Web app
 

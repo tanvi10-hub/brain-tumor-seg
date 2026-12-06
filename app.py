@@ -40,9 +40,19 @@ def _path(f):
     return f if isinstance(f, str) else getattr(f, "name", None)
 
 
+def baseline_params():
+    """(k, margin) tuned on validation patients by evaluate.py; guide defaults otherwise."""
+    try:
+        s = json.load(open(os.path.join(RESULTS_DIR, "summary.json")))
+        return float(s["baseline_k"]), int(s["baseline_margin"])
+    except (OSError, KeyError, ValueError):
+        return 3.0, 10
+
+
 def segment(images: np.ndarray, threshold: float, stats=None):
     """(S,H,W,3) uint8 -> (U-Net mask or None, baseline mask, probabilities or None)."""
-    base = np.stack([flair_baseline(im) for im in images])
+    k, margin = baseline_params()
+    base = np.stack([flair_baseline(im, k, margin) for im in images])
     if MODEL is None:
         return None, base, None
     mean, std = stats if stats is not None else patient_stats(images)
@@ -228,6 +238,8 @@ def load_results():
 | Tumor-free slices with a false tumor | {s['false_alarm_slices_unet']} / {s['tumor_free_slices']} | {s['false_alarm_slices_baseline']} / {s['tumor_free_slices']} |
 
 {s['test_patients']} held-out test patients, none of them seen in training or validation.
+Baseline: FLAIR > brain mean + {s.get('baseline_k', 3)}·std, {s.get('baseline_margin', 0)} px skull rim removed
+(tuned on validation patients). Untuned k=3 as originally specified: {s.get('baseline_k3_raw_dice_mean', float('nan')):.3f}.
 Reference: Buda et al. report ~0.82 mean Dice on this dataset with patient-level splits.
 """
     df = pd.read_csv(csv_p).round(3) if os.path.exists(csv_p) else None
