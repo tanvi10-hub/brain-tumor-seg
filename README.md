@@ -6,6 +6,63 @@ patients it has never seen, compared against a FLAIR threshold baseline, with a 
 Data: [LGG MRI Segmentation](https://www.kaggle.com/datasets/mateuszbuda/lgg-mri-segmentation)
 (Buda et al.): 110 patients, ~3,900 slices of 256×256, 3 channels (pre-contrast, FLAIR, post-contrast).
 
+## Results
+
+ResNet-34 U-Net trained for 30 epochs on a Kaggle T4 (best checkpoint: epoch 26, validation Dice
+0.874 on 11 patients). Evaluated on **22 held-out test patients** that were never used for training,
+validation or tuning. Dice is computed on each patient's whole 3D volume.
+
+| | U-Net | FLAIR baseline |
+|---|---|---|
+| Mean Dice per patient | **0.841** | 0.341 |
+| Median Dice per patient | **0.892** | 0.335 |
+| Tumor-free slices with a false tumor | **11 / 483** (2%) | 420 / 483 (87%) |
+
+For reference, Buda et al. report a mean Dice of about 0.82 on this dataset with patient-level
+splits. The baseline is FLAIR > brain mean + 1.5·std with a 30-pixel skull rim removed, both chosen
+on validation patients ([why](#about-the-flair-baseline)). The untuned k = 3 version from the
+original spec scores 0.012 because it outlines the skull.
+
+### Per patient
+
+| Patient | Tumor voxels | U-Net Dice | Baseline Dice |
+|---|---:|---:|---:|
+| TCGA_DU_7018_19911220 | 73,567 | 0.458 | 0.070 |
+| TCGA_DU_5852_19950709 | 5,083 | 0.517 | 0.044 |
+| TCGA_CS_6665_20010817 | 14,838 | 0.710 | 0.443 |
+| TCGA_HT_7616_19940813 | 30,881 | 0.767 | 0.456 |
+| TCGA_HT_7608_19940304 | 33,561 | 0.795 | 0.313 |
+| TCGA_FG_8189_20030516 | 46,439 | 0.807 | 0.306 |
+| TCGA_FG_6688_20020215 | 20,172 | 0.853 | 0.697 |
+| TCGA_CS_5393_19990606 | 29,990 | 0.855 | 0.086 |
+| TCGA_FG_6692_20020606 | 7,115 | 0.877 | 0.240 |
+| TCGA_HT_7602_19951103 | 6,946 | 0.880 | 0.620 |
+| TCGA_CS_4941_19960909 | 14,379 | 0.889 | 0.460 |
+| TCGA_HT_7882_19970125 | 67,288 | 0.895 | 0.361 |
+| TCGA_DU_7306_19930512 | 21,134 | 0.895 | 0.046 |
+| TCGA_CS_6290_20000917 | 6,616 | 0.896 | 0.334 |
+| TCGA_HT_A61A_20000127 | 54,950 | 0.904 | 0.381 |
+| TCGA_HT_7605_19950916 | 10,269 | 0.913 | 0.331 |
+| TCGA_FG_7637_20000922 | 29,529 | 0.919 | 0.281 |
+| TCGA_DU_A5TS_19970726 | 31,568 | 0.924 | 0.447 |
+| TCGA_CS_6666_20011109 | 33,230 | 0.928 | 0.335 |
+| TCGA_DU_6407_19860514 | 31,494 | 0.938 | 0.366 |
+| TCGA_HT_7686_19950629 | 13,795 | 0.939 | 0.704 |
+| TCGA_DU_7301_19911112 | 24,387 | 0.953 | 0.178 |
+
+### What the per-patient comparison shows
+
+- **Easy for both:** in `HT_7686` (0.94 vs 0.70) and `FG_6688` (0.85 vs 0.70) the tumor is clearly
+  the brightest tissue on FLAIR, so even a threshold finds most of it.
+- **Only the U-Net gets them:** `DU_7301` (0.95 vs 0.18), `CS_5393` (0.86 vs 0.09) and `DU_7306`
+  (0.90 vs 0.05). The tumor is barely brighter than healthy tissue, so the U-Net must rely on
+  shape and the other two MRI sequences rather than FLAIR intensity alone.
+- **Hard for both:** `DU_5852` has a small tumor (5,083 voxels), where every missed edge pixel
+  costs a lot of Dice. `DU_7018` has one of the largest tumors, but it is not bright on FLAIR, and
+  the U-Net recovers less than half of it.
+- **False alarms:** a per-slice threshold always marks the brightest pixels, so the baseline
+  flags 87% of tumor-free slices. The U-Net flags 2%.
+
 ## Project layout
 
 ```
@@ -109,5 +166,5 @@ Synthetic tumors are trivially easy (Dice ≈ 0.99); never report those numbers.
 ## Resume line
 
 > Built a U-Net that segments brain tumors in MRI scans from 110 patients with patient-level
-> splits, reaching X mean Dice on unseen patients (versus Y for a FLAIR threshold baseline), with
-> an interactive web demo.
+> splits, reaching 84% mean Dice on unseen patients (versus 34% for a FLAIR threshold baseline),
+> with an interactive web demo.
