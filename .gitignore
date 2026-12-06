@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+kaggle_3m/
+data_synthetic/
+checkpoints/*.pt
+*.pyc
+.gradio/
