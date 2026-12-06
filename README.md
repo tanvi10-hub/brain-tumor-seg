@@ -144,6 +144,21 @@ Without a checkpoint the app still runs and shows the FLAIR baseline, with a war
 
 Green = ground truth, red = model, yellow = FLAIR baseline.
 
+## 5. Deploy to Hugging Face Spaces (free, permanent link)
+
+From the folder where you trained (it needs `checkpoints/best.pt` and `results/`), with a
+Hugging Face **write** token (huggingface.co → Settings → Access Tokens):
+
+```python
+from huggingface_hub import notebook_login; notebook_login()
+!python scripts/deploy_space.py --name brain-tumor-seg
+```
+
+This uploads the app, the model and the results to `https://huggingface.co/spaces/<you>/brain-tumor-seg`,
+with CPU-only PyTorch. Add `--examples 4 --data <path to kaggle_3m>` to bundle one slice from each
+of 4 test patients as click-to-try examples (check the dataset license first), or `--dry-run` to
+only build `space_build/` locally.
+
 ## Smoke test without the real data
 
 ```bash

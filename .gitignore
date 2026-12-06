@@ -5,3 +5,4 @@ data_synthetic/
 checkpoints/*.pt
 *.pyc
 .gradio/
+space_build/

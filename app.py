@@ -29,6 +29,7 @@ from tumorseg.viz import flair_view, overlay
 MODEL_PATH = os.environ.get("MODEL_PATH", "checkpoints/best.pt")
 DATA_DIR = os.environ.get("DATA_DIR", "kaggle_3m")
 RESULTS_DIR = os.environ.get("RESULTS_DIR", "results")
+EXAMPLES_DIR = os.environ.get("EXAMPLES_DIR", "examples")   # bundled slices, e.g. on a HF Space
 GRADIO6 = int(gr.__version__.split(".")[0]) >= 6
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -208,7 +209,14 @@ def test_patients():
 
 
 def example_slices(n=4):
-    """A few tumor slices from test patients for one-click examples."""
+    """A few tumor slices for one-click examples: bundled examples/ first, else test patients."""
+    if os.path.isdir(EXAMPLES_DIR):
+        masks = sorted(f for f in os.listdir(EXAMPLES_DIR) if f.endswith("_mask.tif"))
+        pairs = [[os.path.join(EXAMPLES_DIR, m.replace("_mask", "")), os.path.join(EXAMPLES_DIR, m)]
+                 for m in masks]
+        pairs = [pr for pr in pairs if os.path.exists(pr[0])]
+        if pairs:
+            return pairs[:n]
     out = []
     for p in test_patients():
         folder = os.path.join(DATA_DIR, p)
@@ -335,4 +343,4 @@ if __name__ == "__main__":
     a = ap.parse_args()
     extra = dict(css=CSS, theme=gr.themes.Soft()) if GRADIO6 else {}
     build_ui().launch(server_name=a.host, server_port=a.port, share=a.share,
-                      allowed_paths=[DATA_DIR, RESULTS_DIR], **extra)
+                      allowed_paths=[DATA_DIR, RESULTS_DIR, EXAMPLES_DIR], **extra)
