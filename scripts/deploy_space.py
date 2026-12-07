@@ -54,12 +54,16 @@ def front_matter(title, sdk, extra=""):
             f"pinned: false\nshort_description: U-Net brain tumor segmentation on MRI (LGG dataset)\n---\n\n")
 
 
-def pick_examples(data_dir, split_path, n):
-    """Largest-tumor slice (+ mask) of the first n test patients: [(image, mask, patient)]."""
+def pick_examples(data_dir, split_path, n, patients=None):
+    """Largest-tumor slice (+ mask) of the chosen (or first n) test patients: [(image, mask, patient)]."""
     from skimage.io import imread
     test = json.load(open(split_path))["test"]
+    if patients:
+        unknown = [p for p in patients if p not in test]
+        if unknown:
+            raise SystemExit(f"not test patients (would leak training data): {unknown}")
     out = []
-    for p in test[:n]:
+    for p in (patients or test[:n]):
         folder = os.path.join(data_dir, p)
         masks = [f for f in os.listdir(folder) if f.endswith("_mask.tif")]
         best = max(masks, key=lambda f: (imread(os.path.join(folder, f)) > 127).sum())
@@ -83,7 +87,7 @@ def build_static(a, build):
     copy(a.model, build, "model.onnx")
     if a.examples:
         listing = []
-        for img, mask, patient in pick_examples(a.data, "results/split.json", a.examples):
+        for img, mask, patient in pick_examples(a.data, "results/split.json", a.examples, a.example_patients):
             copy(img, build, "examples/" + os.path.basename(img))
             copy(mask, build, "examples/" + os.path.basename(mask))
             listing.append({"label": "_".join(patient.split("_")[:3]), "image": os.path.basename(img),
@@ -98,7 +102,7 @@ def build_gradio(a, build):
     for f in GRADIO_CODE + ["checkpoints/best.pt"]:
         copy(f, build, f)
     if a.examples:
-        for img, mask, _ in pick_examples(a.data, "results/split.json", a.examples):
+        for img, mask, _ in pick_examples(a.data, "results/split.json", a.examples, a.example_patients):
             copy(img, build, "examples/" + os.path.basename(img))
             copy(mask, build, "examples/" + os.path.basename(mask))
     with open(os.path.join(build, "requirements.txt"), "w") as f:
@@ -116,11 +120,15 @@ def main():
     ap.add_argument("--gradio", action="store_true", help="full Gradio app (needs Hugging Face PRO)")
     ap.add_argument("--model", default="web_model/model.onnx", help="ONNX model for the static app")
     ap.add_argument("--examples", type=int, default=0, help="bundle N example slices (needs --data)")
+    ap.add_argument("--example-patients", nargs="+", default=None,
+                    help="test patient IDs to use as examples (implies --examples)")
     ap.add_argument("--data", default="kaggle_3m")
     ap.add_argument("--private", action="store_true")
     ap.add_argument("--build-dir", default="space_build")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
+    if a.example_patients:
+        a.examples = len(a.example_patients)
 
     build = a.build_dir
     shutil.rmtree(build, ignore_errors=True)

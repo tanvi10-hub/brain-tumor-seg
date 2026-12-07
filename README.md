@@ -167,7 +167,8 @@ login(token=getpass("Hugging Face WRITE token: "))
 `export_onnx.py` checks on test slices that the ONNX model's masks match PyTorch's; use
 `--precision fp32` if the agreement it reports is below ~0.98. `deploy_space.py` options:
 `--examples 4 --data <kaggle_3m>` bundles one slice from each of 4 test patients as click-to-try
-examples (check the dataset license first), `--dry-run` only builds `space_build/`, and
+examples (check the dataset license first), `--example-patients ID ID ...` picks which test patients to show, `--dry-run` only builds
+`space_build/`, and
 `--gradio` deploys the full Python app instead (needs PRO).
 
 To try the static page locally: build with `--dry-run`, then `python -m http.server -d space_build`.
