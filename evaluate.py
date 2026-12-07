@@ -15,7 +15,8 @@ from PIL import Image
 
 from tumorseg.data import load_split, load_volumes
 from tumorseg.metrics import false_alarms, flair_baseline, tune_baseline, volume_dice
-from tumorseg.model import load_checkpoint, predict_probs
+from tumorseg.data import FLAIR
+from tumorseg.model import is_flair, load_checkpoint, predict_images, predict_scan
 from tumorseg.viz import overlay
 
 
@@ -29,6 +30,31 @@ def worst_case_montage(rows, vols, preds, path, n=4):
         tiles.append(img)
     if tiles:
         Image.fromarray(np.concatenate(tiles, axis=1)).save(path)
+
+
+def scanner_variants(flair, masks):
+    """The same scan as other scanners might deliver it: (name, volume, masks on that grid)."""
+    from scipy import ndimage as ndi
+    rng = np.random.default_rng(0)
+    f = flair.astype(np.float32)
+    yield "as in the dataset", f, masks
+    yield "16-bit scanner values", f * 12.7 + 3, masks
+    yield "darker contrast (gamma 1.4)", 255 * (f / 255) ** 1.4, masks
+    yield "brighter contrast (gamma 0.7)", 255 * (f / 255) ** 0.7, masks
+    yield "rotated 90 degrees", np.rot90(f, 1, (1, 2)).copy(), np.rot90(masks, 1, (1, 2)).copy()
+    pad = ((0, 0), (64, 64), (64, 64))
+    yield "wider field of view (384 px)", np.pad(f, pad), np.pad(masks, pad)
+    yield "higher resolution (512 px)", ndi.zoom(f, (1, 2, 2), order=1), ndi.zoom(masks, (1, 2, 2), order=0)
+    yield "lower resolution (128 px)", ndi.zoom(f, (1, .5, .5), order=1), ndi.zoom(masks, (1, .5, .5), order=0)
+    yield "scanner noise", np.clip(f + rng.normal(0, 8, f.shape), 0, None), masks
+
+
+def robustness(model, vols, device, threshold):
+    rows = {}
+    for v in vols.values():
+        for name, vol, m in scanner_variants(v.images[..., FLAIR], v.masks):
+            rows.setdefault(name, []).append(volume_dice(predict_scan(model, vol, device=device) > threshold, m))
+    return {name: float(np.mean(d)) for name, d in rows.items()}
 
 
 def main():
@@ -53,7 +79,7 @@ def main():
     rows, preds = [], {}
     fa_unet = fa_base = fa_raw = n_empty = 0
     for p, v in vols.items():
-        pred = predict_probs(model, v.images, v.mean, v.std, device) > args.threshold
+        pred = predict_images(model, ckpt, v.images, device, v.mean, v.std) > args.threshold
         base = np.stack([flair_baseline(im, bk, bm) for im in v.images])     # tuned
         raw = np.stack([flair_baseline(im) for im in v.images])              # as specified
         preds[p] = pred
@@ -94,9 +120,17 @@ def main():
     with open(os.path.join(args.out, "summary.json"), "w") as f:
         json.dump(summary, f, indent=2)
     worst_case_montage(df, vols, preds, os.path.join(args.out, "worst_cases.png"))
+    summary["model"] = "FLAIR only" if is_flair(ckpt) else "3 sequences"
+    if is_flair(ckpt):
+        print("robustness: the test patients as other scanners might deliver them ...")
+        summary["robustness"] = robustness(model, vols, device, args.threshold)
+        for name, d in summary["robustness"].items():
+            print(f"  {name:32s} mean Dice {d:.3f}")
+        with open(os.path.join(args.out, "summary.json"), "w") as f:
+            json.dump(summary, f, indent=2)
 
     print(df.to_string(index=False, float_format=lambda x: f"{x:.3f}"))
-    print(json.dumps({k: v for k, v in summary.items() if k != "baseline_val_grid"}, indent=2))
+    print(json.dumps({k: v for k, v in summary.items() if k not in ("baseline_val_grid", "robustness")}, indent=2))
     if summary["unet_dice_mean"] > 0.90:
         print("WARNING: Dice far above ~0.82 (Buda et al.) - check for patient leakage.")
     print(f'\nResume line: "Built a U-Net that segments brain tumors in MRI scans from 110 patients '

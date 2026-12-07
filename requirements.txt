@@ -8,3 +8,11 @@ numpy>=1.24
 pandas>=2.0
 pillow>=10.0
 tqdm>=4.66
+scipy>=1.10
+# export to the browser app (scripts/export_onnx.py)
+onnx>=1.15
+onnxruntime>=1.17
+onnxscript
+# reading hospital scans in Python (tumorseg/scan_io.py, scripts/make_test_scans.py)
+pydicom>=2.4
+nibabel>=5.0

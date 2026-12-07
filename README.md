@@ -1,7 +1,9 @@
 # Brain tumor segmentation from MRI
 
 A U-Net that outlines lower-grade gliomas pixel by pixel in brain MRI, evaluated per patient on
-patients it has never seen, compared against a FLAIR threshold baseline, with a Gradio web app.
+patients it has never seen, compared against a FLAIR threshold baseline, and a simple web app:
+open an MRI scan (DICOM from a hospital CD, NIfTI, or a picture) and it outlines the tumor in red,
+slice by slice, with an estimated size, entirely in your browser.
 
 Data: [LGG MRI Segmentation](https://www.kaggle.com/datasets/mateuszbuda/lgg-mri-segmentation)
 (Buda et al.): 110 patients, ~3,900 slices of 256×256, 3 channels (pre-contrast, FLAIR, post-contrast).
@@ -9,6 +11,11 @@ Data: [LGG MRI Segmentation](https://www.kaggle.com/datasets/mateuszbuda/lgg-mri
 **Live demo:** https://huggingface.co/spaces/tanvig10/brain-tumor-seg (runs in your browser, nothing is uploaded)
 
 ## Results
+
+> These numbers are from the first model (all 3 channels, one slice at a time). The web app now
+> uses a FLAIR-only model trained for real scanner files (`train.py --channels flair`, the
+> default); re-run `evaluate.py` after training it to refresh this section and add the
+> robustness table.
 
 ResNet-34 U-Net trained for 30 epochs on a Kaggle T4 (best checkpoint: epoch 26, validation Dice
 0.874 on 11 patients). Evaluated on **22 held-out test patients** that were never used for training,
@@ -73,12 +80,16 @@ train.py                     patient-level split + U-Net training, keeps best va
 evaluate.py                  per-patient 3D Dice vs FLAIR baseline, false alarms, worst cases
 tumorseg/data.py             pair-by-name loading, patient split, per-patient normalization, augmentation
 tumorseg/metrics.py          flair_baseline, volume_dice, false_alarms
-tumorseg/model.py            smp.Unet build / checkpoint / inference
+tumorseg/model.py            smp.Unet build / checkpoint / inference (predict_scan for whole scans)
+tumorseg/pipeline.py         scan preprocessing: rescale, frame the head to 256x256, normalize, map back
+tumorseg/scan_io.py          read DICOM (incl. multi-frame), NIfTI and pictures into axial scans
 tumorseg/viz.py              red tumor outline overlay
-web/                         static in-browser demo (ONNX Runtime Web), no server needed
+web/                         the "Brain tumor finder" page: runs in the browser (ONNX Runtime Web)
+web/scan.js                  JavaScript twin of scan_io.py + pipeline.py (tested to match pixel for pixel)
 scripts/export_onnx.py       export the U-Net to ONNX for web/ and check it matches PyTorch
 scripts/deploy_space.py      publish to a Hugging Face Space (static by default)
 scripts/make_synthetic_data.py   fake data in the same layout, only for smoke-testing
+scripts/make_test_scans.py   one synthetic head in every file format the app reads (reader tests)
 ```
 
 ## 1. Setup
@@ -93,12 +104,22 @@ Download the dataset from Kaggle and put the `kaggle_3m/` folder in the project 
 ## 2. Train (GPU: free Colab or Kaggle)
 
 ```bash
-python train.py --data kaggle_3m --epochs 30
+python train.py --data kaggle_3m                    # FLAIR-only model for the web app (default)
+python train.py --data kaggle_3m --channels all     # the original 3-channel model
 ```
+
+The **FLAIR-only** model (default, 40 epochs) is the one the web app uses, because a hospital
+scan arrives as separate series and FLAIR is the one where these tumors show up best. It sees
+each scan the way the app will: whole scan rescaled, head framed to 256×256 in millimetres,
+z-scored over the head (`tumorseg/pipeline.py`), and it is trained with extra augmentation for
+other scanners: 90° rotations and flips, zoom/rotation/shift, gamma (contrast), blur and
+low-resolution, brightness and strong noise. `evaluate.py` then also reports Dice on the test
+patients as other scanners might deliver them (16-bit, other contrast, rotated, 128/384/512 px,
+noisy).
 
 - Patients split 70 / 10 / 20 % (train / val / test, ~22 test patients) with `GroupShuffleSplit`;
   the split is saved to `results/split.json` and checked for overlap.
-- ResNet-34 encoder pretrained on ImageNet, 3 input channels, 1 output; Dice + BCE loss.
+- ResNet-34 encoder pretrained on ImageNet, 1 (FLAIR) or 3 input channels, 1 output; Dice + BCE loss.
 - Intensities z-scored **per patient** (over all brain pixels of the scan), not per slice.
 - Flips and ±15° rotations, applied identically to the mask with nearest-neighbour interpolation.
 - Validation is Dice per patient volume; best checkpoint goes to `checkpoints/best.pt`.
@@ -129,7 +150,30 @@ outlines the skull rim instead of the tumor and scores ~0.01 Dice. `evaluate.py`
 
 The app uses the tuned `k` and `margin` saved in `results/summary.json`.
 
-## 4. Web app
+## 4. Web apps
+
+### Brain tumor finder (the main app, `web/`)
+
+A single page: drop a scan, wait a few seconds, see the tumor outlined in red.
+
+- **Opens:** DICOM files or a whole folder (as on a hospital CD), a `.zip` of them, enhanced
+  multi-frame DICOM, NIfTI (`.nii`, `.nii.gz`), or PNG/JPG/TIF pictures (one slice or a numbered
+  series). Compressed DICOM (JPEG/JPEG 2000) is not supported yet: the page says so.
+- **Finds the right series:** picks FLAIR, else T2, and lets you switch series. Sagittal or
+  coronal acquisitions are resliced to axial.
+- **Shows:** a verdict ("Possible tumor found" / "No tumor found"), which slices, the estimated
+  volume in cm³ and largest cross-section (when the file has real dimensions), a slice viewer
+  with the outline, and a download of the outlined image.
+- **Private:** everything runs in the browser; nothing is uploaded.
+
+Try it locally after exporting the model (section 5):
+
+```bash
+python scripts/deploy_space.py --dry-run
+python -m http.server -d space_build
+```
+
+### Gradio research app (`app.py`)
 
 ```bash
 python app.py                    # http://localhost:7860
@@ -152,26 +196,24 @@ Green = ground truth, red = model, yellow = FLAIR baseline.
 ## 5. Deploy a free in-browser demo (Hugging Face static Space)
 
 Hugging Face only hosts Gradio apps with a PRO subscription, but static Spaces are free. The
-`web/` folder is a static version of the single-slice demo: the model is exported to ONNX and runs
-in the visitor's browser with ONNX Runtime Web, so there is no server and nothing is uploaded.
+brain tumor finder (`web/`) is static: the FLAIR model is exported to ONNX and runs in the
+visitor's browser with ONNX Runtime Web, so there is no server and nothing is uploaded.
 
 From the folder where you trained (it needs `checkpoints/best.pt` and `results/`):
 
 ```python
-!python scripts/export_onnx.py --data <path to kaggle_3m>   # -> web_model/model.onnx (int8, ~25 MB)
+!python scripts/export_onnx.py --data <path to kaggle_3m>   # -> web_model/model.onnx (int8, ~25 MB) + model.json
 from huggingface_hub import login; from getpass import getpass
 login(token=getpass("Hugging Face WRITE token: "))
 !python scripts/deploy_space.py --name brain-tumor-seg
 ```
 
-`export_onnx.py` checks on test slices that the ONNX model's masks match PyTorch's; use
-`--precision fp32` if the agreement it reports is below ~0.98. `deploy_space.py` options:
-`--examples 4 --data <kaggle_3m>` bundles one slice from each of 4 test patients as click-to-try
-examples (check the dataset license first), `--example-patients ID ID ...` picks which test patients to show, `--dry-run` only builds
-`space_build/`, and
-`--gradio` deploys the full Python app instead (needs PRO).
-
-To try the static page locally: build with `--dry-run`, then `python -m http.server -d space_build`.
+`export_onnx.py` runs the test patients through the app's pipeline with PyTorch and with the
+ONNX model and checks the masks agree; use `--precision fp32` if the agreement it reports is
+below ~0.98. `deploy_space.py` options: `--examples 4 --data <kaggle_3m>` bundles the FLAIR scans
+of 4 test patients as click-to-try examples (check the dataset license first),
+`--example-patients ID ID ...` picks which test patients to show, `--dry-run` only builds
+`space_build/`, and `--gradio` deploys the Gradio app instead (needs PRO).
 
 ## Smoke test without the real data
 

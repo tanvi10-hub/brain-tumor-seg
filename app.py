@@ -23,7 +23,7 @@ import torch
 from tumorseg.data import (BRAIN_THRESHOLD, FLAIR, find_pairs, load_split, patient_stats,
                            read_image, read_mask, slice_number)
 from tumorseg.metrics import false_alarms, flair_baseline, volume_dice
-from tumorseg.model import load_checkpoint, predict_probs
+from tumorseg.model import load_checkpoint, predict_images
 from tumorseg.viz import flair_view, overlay
 
 MODEL_PATH = os.environ.get("MODEL_PATH", "checkpoints/best.pt")
@@ -57,7 +57,7 @@ def segment(images: np.ndarray, threshold: float, stats=None):
     if MODEL is None:
         return None, base, None
     mean, std = stats if stats is not None else patient_stats(images)
-    probs = predict_probs(MODEL, images, mean, std, DEVICE)
+    probs = predict_images(MODEL, CKPT, images, DEVICE, mean, std)
     return probs > threshold, base, probs
 
 

@@ -175,3 +175,94 @@ def augment_pair(x, y, max_rotation=15.0):
         x = F.rotate(x, angle, interpolation=InterpolationMode.BILINEAR)
         y = F.rotate(y, angle, interpolation=InterpolationMode.NEAREST)
     return x, y
+
+
+# --------------------------------------------------------------------------- FLAIR-only model
+@dataclass
+class FlairVolume:
+    """One patient prepared like any scan (tumorseg/pipeline.py): framed 0-255 FLAIR + masks."""
+    patient: str
+    framed: np.ndarray       # (S,256,256) float32, 0-255
+    masks: np.ndarray        # (S,256,256) bool, framed like the image
+    head_sample: np.ndarray  # random head-pixel values, to recompute statistics under gamma
+
+
+def prepare_flair_volumes(volumes, seed=0):
+    from . import pipeline
+    rng = np.random.default_rng(seed)
+    out = []
+    for v in volumes:
+        v8 = pipeline.rescale(v.images[..., FLAIR])
+        f = pipeline.find_frame(v8)
+        framed = pipeline.frame_slices(v8, f)
+        head = framed[framed > pipeline.HEAD_THRESHOLD]
+        sample = rng.choice(head, size=min(len(head), 50_000), replace=False) if len(head) else head
+        out.append(FlairVolume(v.patient, framed, pipeline.frame_mask(v.masks, f), sample))
+    return out
+
+
+class FlairSliceDataset(torch.utils.data.Dataset):
+    """Framed FLAIR slices, normalized with the patient's whole-scan statistics.
+
+    With augment=True it imitates other scanners and protocols: any orientation (90-degree
+    rotations and flips), tilt, zoom, contrast curves (gamma), low resolution, blur and noise.
+    """
+
+    def __init__(self, volumes, augment=False):
+        self.items = [(v, s) for v in volumes for s in range(len(v.framed))]
+        self.augment = augment
+
+    def __len__(self):
+        return len(self.items)
+
+    def __getitem__(self, i):
+        from . import pipeline
+        v, s = self.items[i]
+        img, sample = v.framed[s], v.head_sample
+        y = torch.from_numpy(v.masks[s].astype(np.float32))[None]
+        if self.augment and np.random.rand() < 0.5:           # contrast curve, whole scan
+            g = float(np.exp(np.random.uniform(np.log(0.7), np.log(1.5))))
+            img = 255.0 * (img / 255.0) ** g
+            sample = 255.0 * (sample / 255.0) ** g
+        mean, std = (sample.mean(), sample.std() + 1e-6) if len(sample) else (0.0, 1.0)
+        head = img > pipeline.HEAD_THRESHOLD
+        x = np.where(head, (img - mean) / std, 0).astype(np.float32)
+        x = torch.from_numpy(x)[None]
+        if self.augment:
+            x, y = augment_scan(x, y)
+        return x, y
+
+
+def augment_scan(x, y):
+    """x (1,H,W) normalized image, y (1,H,W) mask. Geometry is applied identically to both;
+    masks always use nearest-neighbour."""
+    from torchvision.transforms.v2 import InterpolationMode
+    from torchvision.transforms.v2 import functional as F
+
+    k = int(torch.randint(0, 4, (1,)))
+    x, y = torch.rot90(x, k, (-2, -1)), torch.rot90(y, k, (-2, -1))
+    if torch.rand(1) < 0.5:
+        x, y = torch.flip(x, [-1]), torch.flip(y, [-1])
+    if torch.rand(1) < 0.8:
+        angle = float(torch.empty(1).uniform_(-20, 20))
+        scale = float(torch.empty(1).uniform_(0.85, 1.2))
+        tx, ty = [int(t) for t in torch.randint(-10, 11, (2,))]
+        x = F.affine(x, angle=angle, translate=[tx, ty], scale=scale, shear=[0.0],
+                     interpolation=InterpolationMode.BILINEAR)
+        y = F.affine(y, angle=angle, translate=[tx, ty], scale=scale, shear=[0.0],
+                     interpolation=InterpolationMode.NEAREST)
+    if torch.rand(1) < 0.2:                                 # thick slices / low resolution
+        f = float(torch.empty(1).uniform_(1.5, 2.5))
+        h, w = x.shape[-2:]
+        small = torch.nn.functional.interpolate(x[None], size=(int(h / f), int(w / f)),
+                                                mode="bilinear", align_corners=False)
+        x = torch.nn.functional.interpolate(small, size=(h, w), mode="bilinear", align_corners=False)[0]
+    if torch.rand(1) < 0.15:
+        x = F.gaussian_blur(x, kernel_size=5, sigma=float(torch.empty(1).uniform_(0.5, 1.0)))
+    head = x != 0
+    if torch.rand(1) < 0.5:                                 # brightness / contrast drift
+        a, b = float(torch.empty(1).uniform_(0.9, 1.1)), float(torch.empty(1).uniform_(-0.1, 0.1))
+        x = torch.where(head, x * a + b, x)
+    if torch.rand(1) < 0.4:                                 # scanner noise, up to strong
+        x = torch.where(head, x + torch.randn_like(x) * float(torch.empty(1).uniform_(0, 0.35)), x)
+    return x, y

@@ -5,21 +5,28 @@ import numpy as np
 import torch
 import segmentation_models_pytorch as smp
 
-from .data import normalize, patient_stats
+from . import pipeline
+from .data import FLAIR, normalize, patient_stats
 
 
-def build_model(encoder="resnet34", encoder_weights="imagenet"):
-    return smp.Unet(encoder, encoder_weights=encoder_weights, in_channels=3, classes=1)
+def build_model(encoder="resnet34", encoder_weights="imagenet", in_channels=3):
+    return smp.Unet(encoder, encoder_weights=encoder_weights, in_channels=in_channels, classes=1)
 
 
-def save_checkpoint(path, model, encoder, epoch, val_dice):
-    torch.save({"state_dict": model.state_dict(), "encoder": encoder,
+def save_checkpoint(path, model, encoder, epoch, val_dice, channels=3):
+    """channels=1: FLAIR-only model using tumorseg.pipeline; channels=3: original 3-sequence model."""
+    torch.save({"state_dict": model.state_dict(), "encoder": encoder, "channels": channels,
                 "epoch": epoch, "val_dice": val_dice}, path)
+
+
+def is_flair(ckpt) -> bool:
+    return ckpt.get("channels", 3) == 1
 
 
 def load_checkpoint(path, device="cpu"):
     ckpt = torch.load(path, map_location=device, weights_only=False)
-    model = build_model(ckpt.get("encoder", "resnet34"), encoder_weights=None)
+    model = build_model(ckpt.get("encoder", "resnet34"), encoder_weights=None,
+                        in_channels=ckpt.get("channels", 3))
     model.load_state_dict(ckpt["state_dict"])
     model.to(device).eval()
     return model, ckpt
@@ -45,3 +52,23 @@ def predict_probs(model, images: np.ndarray, mean=None, std=None, device="cpu", 
         prob = torch.sigmoid(model(xb))[:, 0, :h, :w]
         out.append(prob.cpu().numpy())
     return np.concatenate(out)
+
+
+@torch.no_grad()
+def predict_scan(model, vol: np.ndarray, spacing=(1.0, 1.0), device="cpu", batch_size=16):
+    """FLAIR-only model. vol: (S,H,W) one scan, any intensity range -> (S,H,W) probabilities on
+    the scan's own pixel grid (see tumorseg/pipeline.py)."""
+    x, frame, framed = pipeline.prepare(vol, spacing)
+    probs = np.zeros((len(x), pipeline.SIZE, pipeline.SIZE), np.float32)
+    todo = np.nonzero(~pipeline.empty_slices(framed))[0]
+    for i in range(0, len(todo), batch_size):
+        idx = todo[i:i + batch_size]
+        probs[idx] = torch.sigmoid(model(torch.from_numpy(x[idx]).to(device)))[:, 0].cpu().numpy()
+    return pipeline.unframe(probs, frame)
+
+
+def predict_images(model, ckpt, images: np.ndarray, device="cpu", mean=None, std=None):
+    """Either model on (S,H,W,3) kaggle_3m slices of one patient -> (S,H,W) probabilities."""
+    if is_flair(ckpt):
+        return predict_scan(model, images[..., FLAIR], device=device)
+    return predict_probs(model, images, mean, std, device)

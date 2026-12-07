@@ -1,10 +1,11 @@
 """Export the trained U-Net to ONNX for the in-browser web app, and check it still agrees.
 
-    python scripts/export_onnx.py --data kaggle_3m            # -> web_model/model.onnx
+    python scripts/export_onnx.py --data kaggle_3m     # -> web_model/model.onnx + model.json
 
-The browser version normalizes each slice with its own statistics (it sees one slice at a
-time), so the check below compares PyTorch and ONNX on exactly that input, slice by slice,
-on held-out test patients (or random input if --data is not given).
+The web app runs the FLAIR model (train.py --channels flair, the default) on whole scans, with
+the same preprocessing as tumorseg/pipeline.py (mirrored in web/scan.js). The check below runs
+held-out test patients through that pipeline with PyTorch and with the exported ONNX model and
+compares the masks (or uses random input if --data is not given).
 
 --precision int8 (default) stores weights as 8-bit: ~4x smaller download, tiny accuracy cost,
 reported below. Use --precision fp32 if the agreement is not ~0.99+.
@@ -18,17 +19,12 @@ import numpy as np
 import torch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from tumorseg.data import load_split, load_volumes, normalize, patient_stats  # noqa: E402
+from tumorseg import pipeline  # noqa: E402
+from tumorseg.data import FLAIR, load_split, load_volumes  # noqa: E402
 from tumorseg.metrics import volume_dice  # noqa: E402
-from tumorseg.model import load_checkpoint  # noqa: E402
+from tumorseg.model import is_flair, load_checkpoint  # noqa: E402
 
-SIZE = 256
-
-
-def slice_input(img):
-    """(H,W,3) uint8 -> (1,3,H,W) float32, normalized with this slice's own statistics."""
-    mean, std = patient_stats(img[None])
-    return normalize(img, mean, std).transpose(2, 0, 1)[None].astype(np.float32)
+SIZE = pipeline.SIZE
 
 
 def main():
@@ -36,55 +32,65 @@ def main():
     ap.add_argument("--ckpt", default="checkpoints/best.pt")
     ap.add_argument("--out", default="web_model/model.onnx")
     ap.add_argument("--precision", choices=["int8", "fp32"], default="int8")
-    ap.add_argument("--data", default=None, help="kaggle_3m folder, to check agreement on test slices")
+    ap.add_argument("--data", default=None, help="kaggle_3m folder, to check agreement on test patients")
     ap.add_argument("--split", default="results/split.json")
-    ap.add_argument("--max-slices", type=int, default=300)
+    ap.add_argument("--max-patients", type=int, default=22)
     a = ap.parse_args()
 
     import onnxruntime as ort
 
     model, ckpt = load_checkpoint(a.ckpt, "cpu")
+    if not is_flair(ckpt):
+        sys.exit("The web app needs the FLAIR model: train with  python train.py --channels flair")
+    model.eval()
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     fp32_path = a.out if a.precision == "fp32" else a.out.replace(".onnx", ".fp32.onnx")
-    torch.onnx.export(model, torch.zeros(1, 3, SIZE, SIZE), fp32_path, opset_version=17,
+    torch.onnx.export(model, torch.zeros(1, 1, SIZE, SIZE), fp32_path, opset_version=17,
                       input_names=["image"], output_names=["logits"],
                       dynamic_axes={"image": {0: "batch"}, "logits": {0: "batch"}}, dynamo=False)
     if a.precision == "int8":
         from onnxruntime.quantization import QuantType, quantize_dynamic
         quantize_dynamic(fp32_path, a.out, weight_type=QuantType.QUInt8)
         os.remove(fp32_path)
-    print(f"wrote {a.out} ({os.path.getsize(a.out) / 1e6:.1f} MB, {a.precision})")
+    meta = {"channels": 1, "size": SIZE, "encoder": ckpt.get("encoder", "resnet34"),
+            "precision": a.precision, "threshold": 0.5}
+    with open(os.path.join(os.path.dirname(a.out) or ".", "model.json"), "w") as f:
+        json.dump(meta, f, indent=2)
+    print(f"wrote {a.out} ({os.path.getsize(a.out) / 1e6:.1f} MB, {a.precision}) and model.json")
 
-    # ---- agreement check: PyTorch vs ONNX on per-slice-normalized input
+    # ---- agreement check: whole scans through tumorseg/pipeline, PyTorch vs ONNX
     if a.data:
-        vols = load_volumes(a.data, set(load_split(a.split)["test"]))
-        imgs = [im for v in vols for im in v.images]
-        truths = [m for v in vols for m in v.masks]
-        idx = np.random.default_rng(0).permutation(len(imgs))[:a.max_slices]
-        imgs, truths = [imgs[i] for i in idx], [truths[i] for i in idx]
+        vols = load_volumes(a.data, set(load_split(a.split)["test"]))[:a.max_patients]
+        scans = [(np.stack(v.images)[..., FLAIR], np.stack(v.masks)) for v in vols]
     else:
         rng = np.random.default_rng(0)
-        imgs = [rng.integers(0, 255, (SIZE, SIZE, 3), dtype=np.uint8) for _ in range(8)]
-        truths = None
+        scans = [(rng.integers(0, 255, (6, SIZE, SIZE)).astype(np.float32), None)]
     sess = ort.InferenceSession(a.out, providers=["CPUExecutionProvider"])
-    pt, ox = [], []
+    agree, d_pt, d_ox, max_diff = [], [], [], 0.0
     with torch.no_grad():
-        for im in imgs:
-            x = slice_input(im)
-            pt.append(torch.sigmoid(model(torch.from_numpy(x)))[0, 0].numpy())
-            ox.append(1 / (1 + np.exp(-sess.run(None, {"image": x})[0][0, 0])))
-    pt, ox = np.stack(pt), np.stack(ox)
-    report = {"precision": a.precision, "slices_checked": len(imgs),
-              "max_abs_prob_diff": float(np.abs(pt - ox).max()),
-              "mask_agreement_dice": volume_dice(pt > 0.5, ox > 0.5)}
-    if truths is not None:
-        t = np.stack(truths)
-        report["dice_vs_truth_pytorch_per_slice_norm"] = volume_dice(pt > 0.5, t)
-        report["dice_vs_truth_onnx_per_slice_norm"] = volume_dice(ox > 0.5, t)
+        for vol, truth in scans:
+            x, frame, framed = pipeline.prepare(vol)
+            todo = ~pipeline.empty_slices(framed)
+            pt = np.zeros((len(x), SIZE, SIZE), np.float32)
+            ox = np.zeros_like(pt)
+            for i in np.nonzero(todo)[0]:
+                pt[i] = torch.sigmoid(model(torch.from_numpy(x[i:i + 1])))[0, 0].numpy()
+                ox[i] = 1 / (1 + np.exp(-sess.run(None, {"image": x[i:i + 1]})[0][0, 0]))
+            max_diff = max(max_diff, float(np.abs(pt - ox).max()))
+            pt, ox = pipeline.unframe(pt, frame) > 0.5, pipeline.unframe(ox, frame) > 0.5
+            agree.append(volume_dice(pt, ox))
+            if truth is not None:
+                d_pt.append(volume_dice(pt, truth))
+                d_ox.append(volume_dice(ox, truth))
+    report = {"precision": a.precision, "scans_checked": len(scans),
+              "max_abs_prob_diff": max_diff, "mask_agreement_dice_mean": float(np.mean(agree))}
+    if d_pt:
+        report["test_dice_mean_pytorch"] = float(np.mean(d_pt))
+        report["test_dice_mean_onnx"] = float(np.mean(d_ox))
     print(json.dumps(report, indent=2))
     with open(os.path.join(os.path.dirname(a.out) or ".", "export_report.json"), "w") as f:
         json.dump(report, f, indent=2)
-    if report["mask_agreement_dice"] < 0.98:
+    if report["mask_agreement_dice_mean"] < 0.98:
         print("WARNING: ONNX and PyTorch masks differ noticeably; try --precision fp32")
 
 
