@@ -26,8 +26,16 @@
 <main class="wrap">
   <section class="card">
     <h2>Try it on a slice</h2>
+    <p class="howto" id="howto"><strong>How to use:</strong> upload one MRI slice from the
+      <a href="https://www.kaggle.com/datasets/mateuszbuda/lgg-mri-segmentation" target="_blank" rel="noopener">LGG MRI dataset</a>
+      (a <code>.tif</code> from its <code>kaggle_3m</code> folder). The model outlines the tumor in red within a second.
+      Add the matching <code>_mask.tif</code> to compare it with the hand-drawn outline in green.</p>
     <div class="try">
       <div class="inputs">
+        <div id="examples" class="examples" hidden>
+          <span class="label">Example patients (not used in training):</span>
+          <div id="example-buttons"></div>
+        </div>
         <label class="drop" id="drop-image">
           <input type="file" id="file-image" accept=".tif,.tiff,.png,.jpg,.jpeg">
           <strong>MRI slice</strong>
@@ -38,11 +46,6 @@
           <strong>Ground-truth mask <em>(optional)</em></strong>
           <span id="name-mask">The matching _mask.tif, to score the prediction</span>
         </label>
-
-        <div id="examples" class="examples" hidden>
-          <span class="label">Or try a held-out test slice:</span>
-          <div id="example-buttons"></div>
-        </div>
 
         <div class="controls">
           <label>Probability threshold <output id="thr-out">0.50</output>

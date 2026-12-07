@@ -304,6 +304,10 @@ async function loadExamples() {
       box.appendChild(b);
     }
     $("examples").hidden = false;
+    $("howto").innerHTML = "<strong>How to use:</strong> click an example patient below. The model outlines the tumor "
+      + "in red and the hand-drawn outline by experts appears in green, with the Dice score showing how well they overlap. "
+      + "You can also upload your own slice from the LGG MRI dataset.";
+    $("drop-image").querySelector("strong").textContent = "Or upload an MRI slice";
   } catch (e) { /* no bundled examples */ }
 }
 
