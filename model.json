@@ -1,0 +1,7 @@
+{
+  "channels": 1,
+  "size": 256,
+  "encoder": "resnet34",
+  "precision": "int8",
+  "threshold": 0.5
+}
