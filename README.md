@@ -6,6 +6,8 @@ patients it has never seen, compared against a FLAIR threshold baseline, with a 
 Data: [LGG MRI Segmentation](https://www.kaggle.com/datasets/mateuszbuda/lgg-mri-segmentation)
 (Buda et al.): 110 patients, ~3,900 slices of 256×256, 3 channels (pre-contrast, FLAIR, post-contrast).
 
+**Live demo:** https://huggingface.co/spaces/tanvig10/brain-tumor-seg (runs in your browser, nothing is uploaded)
+
 ## Results
 
 ResNet-34 U-Net trained for 30 epochs on a Kaggle T4 (best checkpoint: epoch 26, validation Dice
@@ -194,3 +196,5 @@ Synthetic tumors are trivially easy (Dice ≈ 0.99); never report those numbers.
 > Built a U-Net that segments brain tumors in MRI scans from 110 patients with patient-level
 > splits, reaching 84% mean Dice on unseen patients (versus 34% for a FLAIR threshold baseline),
 > with an interactive web demo.
+
+Demo: https://huggingface.co/spaces/tanvig10/brain-tumor-seg
