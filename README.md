@@ -8,7 +8,7 @@ slice by slice, with an estimated size, entirely in your browser.
 Data: [LGG MRI Segmentation](https://www.kaggle.com/datasets/mateuszbuda/lgg-mri-segmentation)
 (Buda et al.): 110 patients, ~3,900 slices of 256×256, 3 channels (pre-contrast, FLAIR, post-contrast).
 
-**Live demo:** https://huggingface.co/spaces/tanvig10/brain-tumor-seg (runs in your browser, nothing is uploaded)
+**Live app:** https://tanvi10-hub.github.io/brain-tumor-seg/ (runs in your browser, nothing is uploaded)
 
 ## Results
 
@@ -239,6 +239,21 @@ of 4 test patients as click-to-try examples (check the dataset license first),
 `--example-patients ID ID ...` picks which test patients to show, `--dry-run` only builds
 `space_build/`, and `--gradio` deploys the Gradio app instead (needs PRO).
 
+## 6. Or publish on GitHub Pages (free, no Hugging Face account)
+
+The live app is served from the `gh-pages` branch of this repository. To update it after
+exporting a new model, build the folder and push it to that branch:
+
+```bash
+python scripts/deploy_space.py --dry-run          # -> space_build/
+cd space_build && rm README.md && touch .nojekyll
+git init -b gh-pages && git add -A && git commit -m "Update site"
+git push -f https://github.com/<you>/brain-tumor-seg.git gh-pages
+```
+
+Once, in the repository: Settings → Pages → Source "Deploy from a branch", branch `gh-pages`,
+folder `/ (root)`. The app appears at `https://<you>.github.io/brain-tumor-seg/`.
+
 ## Smoke test without the real data
 
 ```bash
@@ -264,4 +279,4 @@ Synthetic tumors are trivially easy (Dice ≈ 0.99); never report those numbers.
 > splits, reaching 85% mean Dice on unseen patients (versus 34% for a FLAIR threshold baseline),
 > and deployed it as an in-browser app that reads hospital DICOM/NIfTI scans and outlines the tumor.
 
-Demo: https://huggingface.co/spaces/tanvig10/brain-tumor-seg
+App: https://tanvi10-hub.github.io/brain-tumor-seg/
