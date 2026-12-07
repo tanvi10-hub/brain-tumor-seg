@@ -321,6 +321,7 @@ async function loadResults() {
         <td class="num">${pct(s.false_alarm_slices_baseline, s.tumor_free_slices)}</td></tr>`;
   $("summary-note").textContent = `Dice is computed on each patient's whole 3D scan. Baseline: FLAIR above the brain mean + ${s.baseline_k ?? 3}·std, `
     + `ignoring a ${s.baseline_margin ?? 0}-pixel rim of skull, both chosen on validation patients. Buda et al. report about 0.82 mean Dice on this dataset.`;
+  $("results-title").textContent = `Results on ${s.test_patients} held-out patients`;
   $("results").hidden = false;
 
   try {
