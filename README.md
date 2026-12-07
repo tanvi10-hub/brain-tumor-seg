@@ -73,6 +73,9 @@ tumorseg/data.py             pair-by-name loading, patient split, per-patient no
 tumorseg/metrics.py          flair_baseline, volume_dice, false_alarms
 tumorseg/model.py            smp.Unet build / checkpoint / inference
 tumorseg/viz.py              red tumor outline overlay
+web/                         static in-browser demo (ONNX Runtime Web), no server needed
+scripts/export_onnx.py       export the U-Net to ONNX for web/ and check it matches PyTorch
+scripts/deploy_space.py      publish to a Hugging Face Space (static by default)
 scripts/make_synthetic_data.py   fake data in the same layout, only for smoke-testing
 ```
 
@@ -144,20 +147,28 @@ Without a checkpoint the app still runs and shows the FLAIR baseline, with a war
 
 Green = ground truth, red = model, yellow = FLAIR baseline.
 
-## 5. Deploy to Hugging Face Spaces (free, permanent link)
+## 5. Deploy a free in-browser demo (Hugging Face static Space)
 
-From the folder where you trained (it needs `checkpoints/best.pt` and `results/`), with a
-Hugging Face **write** token (huggingface.co → Settings → Access Tokens):
+Hugging Face only hosts Gradio apps with a PRO subscription, but static Spaces are free. The
+`web/` folder is a static version of the single-slice demo: the model is exported to ONNX and runs
+in the visitor's browser with ONNX Runtime Web, so there is no server and nothing is uploaded.
+
+From the folder where you trained (it needs `checkpoints/best.pt` and `results/`):
 
 ```python
-from huggingface_hub import notebook_login; notebook_login()
+!python scripts/export_onnx.py --data <path to kaggle_3m>   # -> web_model/model.onnx (int8, ~25 MB)
+from huggingface_hub import login; from getpass import getpass
+login(token=getpass("Hugging Face WRITE token: "))
 !python scripts/deploy_space.py --name brain-tumor-seg
 ```
 
-This uploads the app, the model and the results to `https://huggingface.co/spaces/<you>/brain-tumor-seg`,
-with CPU-only PyTorch. Add `--examples 4 --data <path to kaggle_3m>` to bundle one slice from each
-of 4 test patients as click-to-try examples (check the dataset license first), or `--dry-run` to
-only build `space_build/` locally.
+`export_onnx.py` checks on test slices that the ONNX model's masks match PyTorch's; use
+`--precision fp32` if the agreement it reports is below ~0.98. `deploy_space.py` options:
+`--examples 4 --data <kaggle_3m>` bundles one slice from each of 4 test patients as click-to-try
+examples (check the dataset license first), `--dry-run` only builds `space_build/`, and
+`--gradio` deploys the full Python app instead (needs PRO).
+
+To try the static page locally: build with `--dry-run`, then `python -m http.server -d space_build`.
 
 ## Smoke test without the real data
 

@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brain tumor segmentation from MRI</title>
+<link rel="stylesheet" href="style.css">
+<!-- pinned libraries: ONNX Runtime (WebAssembly) runs the model, UTIF decodes .tif slices -->
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.wasm.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pako@2.1.0/dist/pako.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/utif@3.1.0/UTIF.js"></script>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>Brain tumor segmentation from MRI</h1>
+    <p class="lede">A U-Net outlines lower-grade gliomas pixel by pixel. It was evaluated on 22 patients
+      it never saw during training. The model runs entirely in your browser: nothing is uploaded.</p>
+    <div class="meta">
+      <span id="model-status" class="pill">Loading model…</span>
+      <a id="github-link" href="https://github.com/tanvi10-hub/brain-tumor-seg" target="_blank" rel="noopener">Code and training on GitHub</a>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="card">
+    <h2>Try it on a slice</h2>
+    <div class="try">
+      <div class="inputs">
+        <label class="drop" id="drop-image">
+          <input type="file" id="file-image" accept=".tif,.tiff,.png,.jpg,.jpeg">
+          <strong>MRI slice</strong>
+          <span id="name-image">Drop or choose a .tif / .png (3 channels: pre-contrast, FLAIR, post-contrast)</span>
+        </label>
+        <label class="drop small" id="drop-mask">
+          <input type="file" id="file-mask" accept=".tif,.tiff,.png">
+          <strong>Ground-truth mask <em>(optional)</em></strong>
+          <span id="name-mask">The matching _mask.tif, to score the prediction</span>
+        </label>
+
+        <div id="examples" class="examples" hidden>
+          <span class="label">Or try a held-out test slice:</span>
+          <div id="example-buttons"></div>
+        </div>
+
+        <div class="controls">
+          <label>Probability threshold <output id="thr-out">0.50</output>
+            <input type="range" id="thr" min="0.05" max="0.95" step="0.05" value="0.5">
+          </label>
+          <label class="check"><input type="checkbox" id="show-baseline" checked> Outline the FLAIR baseline</label>
+        </div>
+        <p class="legend"><span class="sw red"></span>U-Net <span class="sw green"></span>ground truth
+          <span class="sw yellow"></span>FLAIR baseline</p>
+      </div>
+
+      <div class="outputs">
+        <figure><canvas id="cv-overlay" width="256" height="256"></canvas><figcaption>Tumor outline</figcaption></figure>
+        <figure><canvas id="cv-flair" width="256" height="256"></canvas><figcaption>FLAIR channel</figcaption></figure>
+        <div id="stats" class="stats"><p class="muted">Results appear here.</p></div>
+      </div>
+    </div>
+    <p class="note">A single slice is normalized with its own statistics. Training normalized each patient's
+      whole scan, so scores on single slices can differ slightly from the per-patient results below.</p>
+  </section>
+
+  <section class="card" id="results" hidden>
+    <h2>Results on 22 held-out patients</h2>
+    <div class="results-grid">
+      <div>
+        <table class="summary" id="summary-table"></table>
+        <p class="muted small" id="summary-note"></p>
+      </div>
+      <figure class="scatter"><div id="scatter"></div>
+        <figcaption>Dice per patient. Points above the dashed line: the U-Net beats the baseline.</figcaption></figure>
+    </div>
+    <figure id="worst-fig" hidden><img id="worst-img" alt="Largest-tumor slice of the four worst test patients">
+      <figcaption>The four worst test patients (largest tumor slice): green = truth, red = U-Net.</figcaption></figure>
+    <details>
+      <summary>Per-patient table</summary>
+      <div class="table-scroll"><table id="patient-table"></table></div>
+    </details>
+  </section>
+</main>
+
+<footer class="wrap">
+  <p>Data: LGG MRI Segmentation (Buda et al., The Cancer Imaging Archive / TCGA). Research demo only, not a medical device.</p>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>
