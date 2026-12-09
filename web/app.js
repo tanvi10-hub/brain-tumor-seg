@@ -116,6 +116,8 @@ async function analyse(k) {
   setupSlider();
   draw();
   show("result-card");
+  const top = $("app").getBoundingClientRect().top;
+  if (top < 0 || top > innerHeight * 0.4) $("app").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 // ------------------------------------------------------------------ summary
@@ -326,7 +328,7 @@ async function loadResults() {
   const pct = (a, b) => `${a} / ${b} (${Math.round(100 * a / b)}%)`;
   $("results-title").textContent = `Results on ${s.test_patients} patients the network never saw`;
   $("summary-table").innerHTML = `
-    <tr><th></th><th class="num">Network</th><th class="num">Brightness threshold</th></tr>
+    <tr><th></th><th class="num">U-Net</th><th class="num">Brightness threshold</th></tr>
     <tr><td>Mean Dice per patient</td><td class="num win">${s.unet_dice_mean.toFixed(3)}</td><td class="num">${s.baseline_dice_mean.toFixed(3)}</td></tr>
     <tr><td>Median Dice per patient</td><td class="num win">${s.unet_dice_median.toFixed(3)}</td><td class="num">${s.baseline_dice_median.toFixed(3)}</td></tr>
     <tr><td>Tumor-free slices wrongly outlined</td><td class="num win">${pct(s.false_alarm_slices_unet, s.tumor_free_slices)}</td>
@@ -335,10 +337,14 @@ async function loadResults() {
     + `(1 = identical). Model: ${s.model || "U-Net"}. Buda et al. report about 0.82 on this dataset.`;
   if (s.robustness) {
     $("robustness-table").innerHTML = "<tr><th>Scan delivered as</th><th class='num'>Mean Dice</th></tr>"
-      + Object.entries(s.robustness).map(([k, v]) => `<tr><td>${escapeHtml(k)}</td><td class="num">${v.toFixed(3)}</td></tr>`).join("");
+      + Object.entries(s.robustness).map(([k, v]) => `<tr><td>${escapeHtml(k.charAt(0).toUpperCase() + k.slice(1))}</td><td class="num">${v.toFixed(3)}</td></tr>`).join("");
     $("robustness").hidden = false;
   }
   $("results").hidden = false;
+  $("stat-dice").textContent = s.unet_dice_mean.toFixed(2);
+  $("stat-base").textContent = s.baseline_dice_mean.toFixed(2);
+  $("stat-fa").textContent = `${Math.round(100 * s.false_alarm_slices_unet / s.tumor_free_slices)}%`;
+  $("stats").hidden = false;
   try {
     const r = await fetch("results/per_patient.csv"); if (!r.ok) throw 0;
     const [head, ...rows] = (await r.text()).trim().split(/\r?\n/).map((l) => l.split(","));
@@ -362,7 +368,7 @@ function scatter(pts) {
     g += `<text x="${X(t)}" y="${Y(0) + 16}" text-anchor="middle" font-size="11" fill="#5d6676">${t}</text>`;
   }
   g += `<line x1="${X(0)}" y1="${Y(0)}" x2="${X(1)}" y2="${Y(1)}" stroke="#9aa3b1" stroke-dasharray="4 4"/>`;
-  for (const q of pts) g += `<circle cx="${X(q.b)}" cy="${Y(q.u)}" r="5" fill="#c62828" fill-opacity="0.8" stroke="#fff"><title>${escapeHtml(q.p)}\nnetwork ${q.u.toFixed(3)} · threshold ${q.b.toFixed(3)}</title></circle>`;
+  for (const q of pts) g += `<circle cx="${X(q.b)}" cy="${Y(q.u)}" r="5" fill="#0f766e" fill-opacity="0.85" stroke="#fff"><title>${escapeHtml(q.p)}\nnetwork ${q.u.toFixed(3)} · threshold ${q.b.toFixed(3)}</title></circle>`;
   g += `<text x="${X(0.5)}" y="${W - 2}" text-anchor="middle" font-size="12" fill="#1c2330">Brightness threshold Dice</text>`;
   g += `<text transform="translate(12 ${Y(0.5)}) rotate(-90)" text-anchor="middle" font-size="12" fill="#1c2330">Network Dice</text></svg>`;
   $("scatter").innerHTML = g;
