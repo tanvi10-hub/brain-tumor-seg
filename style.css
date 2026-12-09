@@ -132,3 +132,5 @@ figcaption { font-size: .86rem; color: var(--muted); margin-top: 8px; }
 .footer { margin-top: 56px; padding: 26px 0 34px; background: var(--hero); color: #9fb0c3; font-size: .88rem; }
 .footer p { margin: 4px 0; }
 .footer a { color: #5eead4; }
+.footer .authors { color: #e2e8f0; font-size: .95rem; margin-bottom: 8px; }
+.footer .authors strong { color: #fff; }
