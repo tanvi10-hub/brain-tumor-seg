@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Brain tumor finder for MRI scans</title>
+<title>Brain Tumor Finder · outline brain tumors in MRI scans</title>
+<meta name="description" content="Open a brain MRI scan and a U-Net outlines the tumor in red, slice by slice. Runs entirely in your browser.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%230f766e'/%3E%3Ccircle cx='19' cy='13' r='5' fill='none' stroke='%23ff5a5a' stroke-width='2.5'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 <!-- pinned libraries: ONNX Runtime runs the model; dicom-parser, fflate (zip/gzip) and UTIF (tif) read files -->
 <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.wasm.min.js"></script>
@@ -13,96 +15,164 @@
 <script src="https://cdn.jsdelivr.net/npm/utif@3.1.0/UTIF.js"></script>
 </head>
 <body>
-<header>
-  <div class="wrap">
-    <h1>Brain tumor finder</h1>
-    <p class="lede">Open a brain MRI scan and a neural network outlines the tumor in red.
-      Everything runs in your browser: your scan is never uploaded.</p>
+<header class="hero">
+  <nav class="nav wrap">
+    <a class="brand" href="#top" id="top">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="#0f766e"/><circle cx="19" cy="13" r="5" fill="none" stroke="#ff5a5a" stroke-width="2.5"/></svg>
+      Brain Tumor Finder
+    </a>
+    <span class="nav-links">
+      <a href="#how">How it works</a>
+      <a href="#results-section">Results</a>
+      <a href="#limits">Limitations</a>
+      <a id="github-link" class="nav-gh" href="https://github.com/tanvi10-hub/brain-tumor-seg" target="_blank" rel="noopener">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+        GitHub</a>
+    </span>
+  </nav>
+  <div class="wrap hero-body">
+    <p class="eyebrow">Deep learning · Medical imaging</p>
+    <h1>Find and outline brain tumors in MRI scans</h1>
+    <p class="lede">Open a brain MRI and a U-Net neural network outlines the tumor in red, slice by slice,
+      with an estimate of its size. It runs entirely in your browser: your scan is never uploaded.</p>
+    <ul class="badges">
+      <li>DICOM folders &amp; .zip</li><li>NIfTI .nii / .nii.gz</li><li>PNG · JPG · TIF</li><li>100% private</li>
+    </ul>
   </div>
 </header>
 
 <main class="wrap">
-  <section class="card" id="upload-card">
-    <label class="drop" id="drop">
-      <input type="file" id="file-input" multiple>
-      <span class="drop-title">Drop your MRI scan here</span>
-      <span class="drop-sub">DICOM files or folder (as from a hospital CD) · a .zip of them · NIfTI (.nii, .nii.gz) · or a picture (PNG, JPG, TIF)</span>
-      <span class="buttons">
-        <button type="button" id="pick-files" class="primary">Choose files</button>
-        <button type="button" id="pick-folder">Choose a folder</button>
-      </span>
-    </label>
-    <input type="file" id="folder-input" webkitdirectory multiple hidden>
-    <div id="examples" class="examples" hidden><span>No scan at hand? Try an example:</span> <span id="example-buttons"></span></div>
-    <p class="model-line"><span id="model-status" class="pill">Loading the model…</span></p>
-  </section>
-
-  <section class="card" id="progress-card" hidden>
-    <p id="progress-text">Reading the scan…</p>
-    <div class="bar"><div id="progress-bar"></div></div>
-  </section>
-
-  <section class="card" id="error-card" hidden><p id="error-text"></p></section>
-
-  <section class="card" id="result-card" hidden>
-    <div id="verdict" class="verdict"></div>
-    <div id="warnings"></div>
-    <div class="series-row" id="series-row" hidden>
-      <label for="series">Series in this scan:</label> <select id="series"></select>
-    </div>
-    <div class="viewer">
-      <div class="canvas-wrap"><canvas id="view"></canvas></div>
-      <div class="viewer-side">
-        <div class="slice-nav" id="slice-nav">
-          <button type="button" id="prev" aria-label="Previous slice">‹</button>
-          <span id="slice-label">Slice 1 of 1</span>
-          <button type="button" id="next" aria-label="Next slice">›</button>
-        </div>
-        <input type="range" id="slice" min="0" max="0" value="0" aria-label="Slice">
-        <div id="slice-marks" class="marks" title="Slices with a possible tumor are marked in red"></div>
-        <p id="slice-info" class="slice-info"></p>
-        <label class="check"><input type="checkbox" id="show-outline" checked> Show the outline</label>
-        <button type="button" id="download" class="primary">Download this image</button>
-        <button type="button" id="again">Open another scan</button>
+  <section class="app" id="app" aria-label="Brain tumor finder">
+    <div class="card" id="upload-card">
+      <label class="drop" id="drop">
+        <input type="file" id="file-input" multiple>
+        <svg class="drop-icon" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 31V11m0 0l-8 8m8-8l8 8" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 31v5a4 4 0 004 4h24a4 4 0 004-4v-5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+        <span class="drop-title">Drop your MRI scan here</span>
+        <span class="drop-sub">A DICOM folder from a hospital CD, a .zip of it, a NIfTI file, or a picture of one slice</span>
+        <span class="buttons">
+          <button type="button" id="pick-files" class="primary">Choose files</button>
+          <button type="button" id="pick-folder">Choose a folder</button>
+        </span>
+      </label>
+      <input type="file" id="folder-input" webkitdirectory multiple hidden>
+      <div id="examples" class="examples" hidden><span>No scan at hand? Try an example:</span> <span id="example-buttons"></span></div>
+      <div class="upload-foot">
+        <span id="model-status" class="pill">Loading the model…</span>
+        <span class="hint">Works best with <strong>axial FLAIR</strong> scans, where the fluid in the middle of the brain looks dark.</span>
       </div>
     </div>
-    <p class="disclaimer">This is a research model trained on 110 patients with lower-grade glioma, one type of brain tumor.
-      It can miss tumors or outline healthy tissue, and it has not been tested on scans from your hospital.
-      <strong>It is not a diagnosis.</strong> Please discuss any scan with a doctor.</p>
-  </section>
 
-  <details class="card about" id="about">
-    <summary>About the model and how accurate it is</summary>
-    <div class="about-body">
-      <p>A U-Net neural network (ResNet-34 encoder) trained on the
-        <a href="https://www.kaggle.com/datasets/mateuszbuda/lgg-mri-segmentation" target="_blank" rel="noopener">LGG MRI Segmentation</a>
-        dataset (Buda et al., The Cancer Imaging Archive). It reads the FLAIR sequence, where these tumors show up brightest,
-        and was trained to cope with different scanners: other resolutions, contrasts, orientations and noise levels.
-        <a id="github-link" href="https://github.com/tanvi10-hub/brain-tumor-seg" target="_blank" rel="noopener">Code and training on GitHub</a>.</p>
-      <div id="results" hidden>
-        <h3 id="results-title">Results on held-out patients</h3>
-        <div class="results-grid">
-          <div>
-            <table class="summary" id="summary-table"></table>
-            <p class="muted small" id="summary-note"></p>
+    <div class="card" id="progress-card" hidden>
+      <p id="progress-text">Reading the scan…</p>
+      <div class="bar"><div id="progress-bar"></div></div>
+    </div>
+
+    <div class="card" id="error-card" hidden><p id="error-text"></p></div>
+
+    <div class="card" id="result-card" hidden>
+      <div id="verdict" class="verdict"></div>
+      <div id="warnings"></div>
+      <div class="series-row" id="series-row" hidden>
+        <label for="series">Series in this scan:</label> <select id="series"></select>
+      </div>
+      <div class="viewer">
+        <div class="canvas-wrap"><canvas id="view"></canvas></div>
+        <div class="viewer-side">
+          <div class="slice-nav" id="slice-nav">
+            <button type="button" id="prev" aria-label="Previous slice">‹</button>
+            <span id="slice-label">Slice 1 of 1</span>
+            <button type="button" id="next" aria-label="Next slice">›</button>
           </div>
-          <figure class="scatter"><div id="scatter"></div>
-            <figcaption>Dice per patient (1 = perfect overlap with the experts' outline). Points above the dashed line: the network beats a simple brightness threshold.</figcaption></figure>
+          <input type="range" id="slice" min="0" max="0" value="0" aria-label="Slice">
+          <div id="slice-marks" class="marks" title="Slices with a possible tumor are marked in red"></div>
+          <p id="slice-info" class="slice-info"></p>
+          <label class="check"><input type="checkbox" id="show-outline" checked> Show the outline</label>
+          <button type="button" id="download" class="primary">Download this image</button>
+          <button type="button" id="again">Open another scan</button>
+          <p class="keys">Tip: use the ← → keys to step through slices.</p>
         </div>
-        <div id="robustness" hidden>
-          <h3>Same patients, as other scanners might deliver them</h3>
-          <table id="robustness-table"></table>
-        </div>
-        <figure id="worst-fig" hidden><img id="worst-img" alt="Largest-tumor slice of the four hardest test patients">
-          <figcaption>The four hardest test patients: green = experts' outline, red = network.</figcaption></figure>
-        <details><summary>Per-patient table</summary><div class="table-scroll"><table id="patient-table"></table></div></details>
       </div>
+      <p class="disclaimer">Research model trained on 110 patients with lower-grade glioma. It can miss tumors or outline
+        healthy tissue. <strong>It is not a diagnosis.</strong> Please discuss any scan with a doctor.</p>
     </div>
-  </details>
+  </section>
+
+  <section class="stats" id="stats" hidden aria-label="Headline results">
+    <div class="stat"><b id="stat-dice">–</b><span>mean Dice on patients the network never saw</span></div>
+    <div class="stat"><b id="stat-base">–</b><span>for a simple brightness threshold</span></div>
+    <div class="stat"><b id="stat-fa">–</b><span>of tumor-free slices wrongly flagged</span></div>
+    <div class="stat"><b>25 MB</b><span>model running in your browser, no server</span></div>
+  </section>
+
+  <section class="section" id="how">
+    <h2>How it works</h2>
+    <ol class="steps">
+      <li><span class="step-n">1</span><h3>Read the scan</h3>
+        <p>DICOM, NIfTI or pictures are decoded in the browser. The FLAIR series is picked automatically and
+          sagittal or coronal scans are resliced to axial.</p></li>
+      <li><span class="step-n">2</span><h3>Prepare every slice</h3>
+        <p>Intensities are rescaled, the head is framed to 256×256 in millimetres, and each scan is normalized
+          the same way as during training, whatever the scanner.</p></li>
+      <li><span class="step-n">3</span><h3>Outline the tumor</h3>
+        <p>A U-Net with a ResNet-34 encoder marks tumor pixels on each slice. The outlines are mapped back to the
+          original scan to estimate the volume in cm³.</p></li>
+    </ol>
+  </section>
+
+  <section class="section" id="results-section">
+    <h2 id="results-title">Results on patients the network never saw</h2>
+    <p class="section-lede">Trained on the
+      <a href="https://www.kaggle.com/datasets/mateuszbuda/lgg-mri-segmentation" target="_blank" rel="noopener">LGG MRI Segmentation</a>
+      dataset (Buda et al., The Cancer Imaging Archive) with a patient-level split: 77 patients for training,
+      11 for validation and 22 held out for testing. Dice measures the overlap between the network's outline and
+      the experts' outline over each patient's whole scan (1 = identical).</p>
+    <div id="results" hidden>
+      <div class="results-grid">
+        <div class="card flat">
+          <table class="summary" id="summary-table"></table>
+          <p class="muted small" id="summary-note"></p>
+        </div>
+        <figure class="card flat scatter"><div id="scatter"></div>
+          <figcaption>Each dot is one test patient. Above the dashed line, the network beats the brightness threshold.</figcaption></figure>
+      </div>
+      <div id="robustness" class="card flat" hidden>
+        <h3>Robust to how other scanners deliver scans</h3>
+        <p class="muted small">The same test patients, converted the way other hospitals' files differ, then run through the app.</p>
+        <table id="robustness-table"></table>
+      </div>
+      <figure id="worst-fig" class="card flat" hidden><img id="worst-img" alt="Largest-tumor slice of the four hardest test patients">
+        <figcaption>The four hardest test patients: green = experts' outline, red = network.</figcaption></figure>
+      <details class="card flat more"><summary>Per-patient table</summary><div class="table-scroll"><table id="patient-table"></table></div></details>
+    </div>
+  </section>
+
+  <section class="section" id="limits">
+    <h2>Limitations</h2>
+    <ul class="limits">
+      <li><b>FLAIR only.</b> The network reads FLAIR. On T2 or T1 images (bright fluid in the middle of the brain) it is
+        less reliable, and the app warns when a series is not labelled FLAIR.</li>
+      <li><b>One tumor type, one dataset.</b> 110 patients with lower-grade glioma. Other tumors, such as glioblastoma
+        or metastases, may look different.</li>
+      <li><b>Tested on simulated scanners.</b> Robustness was measured by converting the test scans, not on real
+        scans from other hospitals.</li>
+      <li><b>Not a medical device.</b> A research demo: never use it for a diagnosis.</li>
+    </ul>
+  </section>
+
+  <section class="section" id="about">
+    <h2>Built with</h2>
+    <ul class="chips">
+      <li>PyTorch</li><li>segmentation-models-pytorch</li><li>U-Net · ResNet-34</li><li>Dice + BCE loss</li>
+      <li>ONNX (8-bit)</li><li>ONNX Runtime Web</li><li>dicom-parser</li><li>Kaggle T4 GPU</li><li>GitHub Pages</li>
+    </ul>
+  </section>
 </main>
 
-<footer class="wrap">
-  <p>Data: LGG MRI Segmentation (Buda et al., The Cancer Imaging Archive / TCGA). Research demo, not a medical device.</p>
+<footer class="footer">
+  <div class="wrap">
+    <p>Data: LGG MRI Segmentation (Buda et al., The Cancer Imaging Archive / TCGA). Research demo, not a medical device.</p>
+    <p><a href="https://github.com/tanvi10-hub/brain-tumor-seg" target="_blank" rel="noopener">Code, training and evaluation on GitHub</a></p>
+  </div>
 </footer>
 <script src="scan.js"></script>
 <script src="app.js"></script>
