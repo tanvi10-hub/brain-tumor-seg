@@ -10,6 +10,8 @@ Data: [LGG MRI Segmentation](https://www.kaggle.com/datasets/mateuszbuda/lgg-mri
 
 **Live app:** https://tanvi10-hub.github.io/brain-tumor-seg/ (runs in your browser, nothing is uploaded)
 
+**Authors:** Tanvi Gode and Ojasvi Bodhane
+
 ## Results
 
 The web app's model: ResNet-34 U-Net that reads **only the FLAIR sequence**, prepared the way the
