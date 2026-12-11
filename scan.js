@@ -213,9 +213,8 @@ const Scan = (() => {
     }
     const volume = new Float32Array(slices.length * H * W);
     slices.forEach((s, k) => volume.set(s, k * H * W));
-    const warnings = [(slices.length > 1 ? "These are pictures" : "This is a picture")
-      + ", not a scanner file, so the real size is unknown: the app can show where the tumor is "
-      + "but cannot measure it."];
+    const warnings = ["Pictures don't record the scan's real dimensions, so the tumor is outlined "
+      + "but its size in cm³ can't be measured."];
     return { volume, S: slices.length, H, W, spacing: null, source: "image",
       description: files.length === 1 ? files[0].name : `${files.length} pictures`, warnings };
   }
