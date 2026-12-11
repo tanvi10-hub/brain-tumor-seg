@@ -1,4 +1,4 @@
-# Brain tumor segmentation from MRI
+# Brain Tumor Finder: brain tumor segmentation from MRI
 
 A U-Net that outlines lower-grade gliomas pixel by pixel in brain MRI, evaluated per patient on
 patients it has never seen, compared against a FLAIR threshold baseline, and a simple web app:
@@ -11,6 +11,11 @@ Data: [LGG MRI Segmentation](https://www.kaggle.com/datasets/mateuszbuda/lgg-mri
 **Live app:** https://tanvi10-hub.github.io/brain-tumor-seg/ (runs in your browser, nothing is uploaded)
 
 **Authors:** Tanvi Gode and Ojasvi Bodhane
+
+![The app outlining a tumor in a held-out test patient](docs/screenshot.png)
+
+**Try it:** open the [live app](https://tanvi10-hub.github.io/brain-tumor-seg/) and click one of the example patients (held-out test
+patients the network never saw), or drop your own axial FLAIR scan.
 
 ## Results
 
@@ -243,9 +248,10 @@ git init -b gh-pages && git add -A && git commit -m "Update site"
 git push -f https://github.com/<you>/<repo>.git gh-pages
 ```
 
-`deploy_space.py --dry-run` only builds the folder (page, model, results); add
-`--examples 4 --data <kaggle_3m>` to include the FLAIR scans of 4 test patients as click-to-try
-examples (check the dataset license first).
+`deploy_space.py --dry-run` only builds the folder (page, model, results). The live site also
+includes three test patients as click-to-try examples:
+`--data <kaggle_3m> --example-patients TCGA_HT_7686_19950629 TCGA_FG_7637_20000922 TCGA_CS_4941_19960909`
+(only test patients are accepted, and the dataset licence requires attribution, see below).
 
 **3. Once, in the repository:** Settings → Pages → Source "Deploy from a branch", branch
 `gh-pages`, folder `/ (root)`. The app appears at `https://<you>.github.io/<repo>/`.
@@ -269,10 +275,10 @@ Synthetic tumors are trivially easy (Dice ≈ 0.99); never report those numbers.
   sorted numerically (2 before 10).
 - **Bilinear masks** → nearest-neighbour for every mask transform.
 
-## Resume line
+## Data and licence
 
-> Built a U-Net that segments brain tumors in MRI scans from 110 patients with patient-level
-> splits, reaching 85% mean Dice on unseen patients (versus 34% for a FLAIR threshold baseline),
-> and deployed it as an in-browser app that reads hospital DICOM/NIfTI scans and outlines the tumor.
-
-App: https://tanvi10-hub.github.io/brain-tumor-seg/
+The data is the [LGG MRI Segmentation](https://www.kaggle.com/datasets/mateuszbuda/lgg-mri-segmentation)
+dataset (Buda et al., Computers in Biology and Medicine 2019; images from The Cancer Imaging
+Archive / TCGA), licensed [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
+The example scans on the website, the result figures and the trained model are derived from it
+and shared under the same licence, for non-commercial use only.
