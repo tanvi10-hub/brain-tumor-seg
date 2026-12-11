@@ -113,7 +113,7 @@ tumorseg/viz.py              red tumor outline overlay
 web/                         the "Brain tumor finder" page: runs in the browser (ONNX Runtime Web)
 web/scan.js                  JavaScript twin of scan_io.py + pipeline.py (tested to match pixel for pixel)
 scripts/export_onnx.py       export the U-Net to ONNX for web/ and check it matches PyTorch
-scripts/deploy_space.py      publish to a Hugging Face Space (static by default)
+scripts/deploy_space.py      build the static site folder for GitHub Pages (--dry-run)
 scripts/make_synthetic_data.py   fake data in the same layout, only for smoke-testing
 scripts/make_test_scans.py   one synthetic head in every file format the app reads (reader tests)
 ```
@@ -219,42 +219,36 @@ Without a checkpoint the app still runs and shows the FLAIR baseline, with a war
 
 Green = ground truth, red = model, yellow = FLAIR baseline.
 
-## 5. Deploy a free in-browser demo (Hugging Face static Space)
+## 5. Publish the app on GitHub Pages (free)
 
-Hugging Face only hosts Gradio apps with a PRO subscription, but static Spaces are free. The
-brain tumor finder (`web/`) is static: the FLAIR model is exported to ONNX and runs in the
-visitor's browser with ONNX Runtime Web, so there is no server and nothing is uploaded.
+The brain tumor finder (`web/`) is a static page: the FLAIR model is exported to ONNX and runs in
+the visitor's browser with ONNX Runtime Web, so there is no server and nothing is uploaded. The
+live app is served from the `gh-pages` branch of this repository.
 
-From the folder where you trained (it needs `checkpoints/best.pt` and `results/`):
-
-```python
-!python scripts/export_onnx.py --data <path to kaggle_3m>   # -> web_model/model.onnx (int8, ~25 MB) + model.json
-from huggingface_hub import login; from getpass import getpass
-login(token=getpass("Hugging Face WRITE token: "))
-!python scripts/deploy_space.py --name brain-tumor-seg
-```
-
-`export_onnx.py` runs the test patients through the app's pipeline with PyTorch and with the
-ONNX model and checks the masks agree; use `--precision fp32` if the agreement it reports is
-below ~0.98. `deploy_space.py` options: `--examples 4 --data <kaggle_3m>` bundles the FLAIR scans
-of 4 test patients as click-to-try examples (check the dataset license first),
-`--example-patients ID ID ...` picks which test patients to show, `--dry-run` only builds
-`space_build/`, and `--gradio` deploys the Gradio app instead (needs PRO).
-
-## 6. Or publish on GitHub Pages (free, no Hugging Face account)
-
-The live app is served from the `gh-pages` branch of this repository. To update it after
-exporting a new model, build the folder and push it to that branch:
+**1. Export the model** (from the folder where you trained; needs `checkpoints/best.pt` and `results/`):
 
 ```bash
-python scripts/deploy_space.py --dry-run          # -> space_build/
-cd space_build && rm README.md && touch .nojekyll
-git init -b gh-pages && git add -A && git commit -m "Update site"
-git push -f https://github.com/<you>/brain-tumor-seg.git gh-pages
+python scripts/export_onnx.py --data <path to kaggle_3m>   # -> web_model/model.onnx (int8, ~25 MB) + model.json
 ```
 
-Once, in the repository: Settings → Pages → Source "Deploy from a branch", branch `gh-pages`,
-folder `/ (root)`. The app appears at `https://<you>.github.io/brain-tumor-seg/`.
+It runs the test patients through the app's pipeline with PyTorch and with the ONNX model and
+checks the masks agree; use `--precision fp32` if the agreement it reports is below ~0.98.
+
+**2. Build the site and push it to the `gh-pages` branch:**
+
+```bash
+python scripts/deploy_space.py --dry-run          # builds the site folder space_build/
+cd space_build && rm README.md && touch .nojekyll
+git init -b gh-pages && git add -A && git commit -m "Update site"
+git push -f https://github.com/<you>/<repo>.git gh-pages
+```
+
+`deploy_space.py --dry-run` only builds the folder (page, model, results); add
+`--examples 4 --data <kaggle_3m>` to include the FLAIR scans of 4 test patients as click-to-try
+examples (check the dataset license first).
+
+**3. Once, in the repository:** Settings → Pages → Source "Deploy from a branch", branch
+`gh-pages`, folder `/ (root)`. The app appears at `https://<you>.github.io/<repo>/`.
 
 ## Smoke test without the real data
 
